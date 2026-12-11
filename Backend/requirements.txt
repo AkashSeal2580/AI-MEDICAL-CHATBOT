@@ -5,3 +5,7 @@ python-dotenv
 groq
 gTTS
 joblib
+pandas
+numpy
+scikit-learn
+matplotlib
