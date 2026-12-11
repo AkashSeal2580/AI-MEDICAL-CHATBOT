@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+Backend/.env
+Backend/__pycache__/
+Backend/Services/__pycache__/
+Backend/audio/*
+!Backend/audio/.gitkeep
+login-update/auth-service/target/
+*.log
+.DS_Store
