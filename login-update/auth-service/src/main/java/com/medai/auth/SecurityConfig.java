@@ -45,15 +45,27 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/auth/register",
                                 "/api/auth/login",
-                                "/error",
+                                "/error")
+                        .permitAll()
+
+                        // Public health endpoints
+                        .requestMatchers(
                                 "/actuator/health",
                                 "/actuator/health/**")
                         .permitAll()
 
-                        // Admin endpoints
+                        // Public Swagger and OpenAPI documentation
+                        .requestMatchers(
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**")
+                        .permitAll()
+
+                        // Admin endpoints require ADMIN role
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
-                        // All remaining endpoints require JWT authentication
+                        // All remaining endpoints require JWT
                         .anyRequest().authenticated())
 
                 .oauth2ResourceServer(oauth -> oauth
