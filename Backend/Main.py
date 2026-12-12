@@ -22,7 +22,7 @@ from ML.predict import predict_example
 
 app = FastAPI(
     title="MedAI Hybrid AI API",
-    version="3.2.0",
+    version="3.3.0",
     description="Medical AI chatbot with Voice, Image Analysis and ML Demo.",
 )
 
@@ -31,15 +31,36 @@ app = FastAPI(
 # CORS CONFIGURATION
 # ============================================================
 
+# Optional Render environment variable:
+# CORS_ALLOWED_ORIGINS
+#
+# Example:
+# http://localhost:5173,https://medai-hybrid-ai.vercel.app
+
+default_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://medai-hybrid-ai.vercel.app",
+]
+
+env_origins = os.getenv("CORS_ALLOWED_ORIGINS", "")
+
+allowed_origins = default_origins + [
+    origin.strip() for origin in env_origins.split(",") if origin.strip()
+]
+
+# Remove duplicate origins
+allowed_origins = list(set(allowed_origins))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=allowed_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
+    max_age=3600,
 )
 
 
@@ -53,7 +74,6 @@ AUDIO_DIR = os.path.join(BASE_DIR, "audio")
 
 os.makedirs(AUDIO_DIR, exist_ok=True)
 
-# Maximum image upload size: 30 MB
 MAX_IMAGE_SIZE = 30 * 1024 * 1024
 
 ALLOWED_IMAGE_TYPES = {
@@ -70,14 +90,23 @@ ALLOWED_IMAGE_TYPES = {
 
 @app.get("/")
 def home():
-
     return {
         "status": "online",
         "service": "MedAI Hybrid AI",
-        "version": "3.2.0",
+        "version": "3.3.0",
         "message": "MedAI API is running.",
         "ml_module": "enabled",
         "prompt_guard": "configured",
+    }
+
+
+@app.get("/health")
+@app.get("/api/health")
+def health_check():
+    return {
+        "success": True,
+        "status": "healthy",
+        "service": "MedAI FastAPI Backend",
     }
 
 
@@ -88,7 +117,6 @@ def home():
 
 @app.get("/api/security/status")
 def security_status():
-
     return {
         "success": True,
         "security_module": "Prompt Guard",
@@ -113,14 +141,18 @@ def security_status():
 
 
 @app.post("/api/voice-assistant")
-async def voice_assistant(audio: UploadFile = File(...), history: str = Form("[]")):
-
+async def voice_assistant(
+    audio: UploadFile = File(...),
+    history: str = Form("[]"),
+):
     input_path = None
 
     try:
-
         if not audio.filename:
-            raise HTTPException(status_code=400, detail="No audio file received.")
+            raise HTTPException(
+                status_code=400,
+                detail="No audio file received.",
+            )
 
         file_id = str(uuid.uuid4())
 
@@ -141,23 +173,29 @@ async def voice_assistant(audio: UploadFile = File(...), history: str = Form("[]
         print("Transcript:", transcript)
 
         if not transcript:
-
-            return {"success": False, "error": "Could not understand audio."}
+            return {
+                "success": False,
+                "error": "Could not understand audio.",
+            }
 
         # Validate conversation history
         try:
-
             chat_history = json.loads(history)
 
             if not isinstance(chat_history, list):
                 raise ValueError("History must be a list.")
 
         except (json.JSONDecodeError, ValueError):
-
-            raise HTTPException(status_code=400, detail="Invalid conversation history.")
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid conversation history.",
+            )
 
         # Medical AI + Prompt Guard
-        ai_response = get_medical_response(transcript, chat_history)
+        ai_response = get_medical_response(
+            transcript,
+            chat_history,
+        )
 
         # Text to speech
         output_filename = f"{file_id}_response.mp3"
@@ -167,7 +205,6 @@ async def voice_assistant(audio: UploadFile = File(...), history: str = Form("[]
         generate_speech(ai_response, output_path)
 
         if not os.path.exists(output_path):
-
             return {
                 "success": True,
                 "transcript": transcript,
@@ -186,13 +223,14 @@ async def voice_assistant(audio: UploadFile = File(...), history: str = Form("[]
         raise
 
     except Exception as error:
-
         print("VOICE ASSISTANT ERROR:", str(error))
 
-        raise HTTPException(status_code=500, detail="Voice assistant service failed.")
+        raise HTTPException(
+            status_code=500,
+            detail="Voice assistant service failed.",
+        )
 
     finally:
-
         if input_path and os.path.exists(input_path):
             os.remove(input_path)
 
@@ -206,16 +244,20 @@ async def voice_assistant(audio: UploadFile = File(...), history: str = Form("[]
 
 @app.get("/api/audio/{filename}")
 def get_audio(filename: str):
-
     safe_filename = os.path.basename(filename)
 
     file_path = os.path.join(AUDIO_DIR, safe_filename)
 
     if not os.path.exists(file_path):
+        raise HTTPException(
+            status_code=404,
+            detail="Audio file not found.",
+        )
 
-        raise HTTPException(status_code=404, detail="Audio file not found.")
-
-    return FileResponse(file_path, media_type="audio/mpeg")
+    return FileResponse(
+        file_path,
+        media_type="audio/mpeg",
+    )
 
 
 # ============================================================
@@ -224,7 +266,6 @@ def get_audio(filename: str):
 
 
 class ChatRequest(BaseModel):
-
     message: str
 
     history: list[dict] = Field(default_factory=list)
@@ -232,25 +273,33 @@ class ChatRequest(BaseModel):
 
 @app.post("/api/chat")
 def chat(req: ChatRequest):
-
     try:
-
         if not req.message.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Message cannot be empty.",
+            )
 
-            raise HTTPException(status_code=400, detail="Message cannot be empty.")
+        response = get_medical_response(
+            req.message,
+            req.history,
+        )
 
-        response = get_medical_response(req.message, req.history)
-
-        return {"success": True, "reply": response}
+        return {
+            "success": True,
+            "reply": response,
+        }
 
     except HTTPException:
         raise
 
     except Exception as error:
-
         print("CHAT ERROR:", str(error))
 
-        raise HTTPException(status_code=502, detail="AI service failed.")
+        raise HTTPException(
+            status_code=502,
+            detail="AI service failed.",
+        )
 
 
 # ============================================================
@@ -264,42 +313,40 @@ async def analyze(
     file: UploadFile = File(None),
     photo: UploadFile = File(None),
 ):
-
     uploaded_image = image or file or photo
 
     if uploaded_image is None:
-
         raise HTTPException(
             status_code=400,
             detail="No image received. Upload using image, file or photo field.",
         )
 
     try:
-
-        # Validate filename
         if not uploaded_image.filename:
-
-            raise HTTPException(status_code=400, detail="Invalid image filename.")
-
-        # Validate image format
-        if uploaded_image.content_type not in ALLOWED_IMAGE_TYPES:
-
-            raise HTTPException(status_code=400, detail="Use a JPG, PNG or WEBP image.")
-
-        # Read image
-        data = await uploaded_image.read()
-
-        # Validate image size
-        if len(data) > MAX_IMAGE_SIZE:
-
             raise HTTPException(
-                status_code=400, detail="Image must be 30 MB or smaller."
+                status_code=400,
+                detail="Invalid image filename.",
             )
 
-        # Validate empty image
-        if not data:
+        if uploaded_image.content_type not in ALLOWED_IMAGE_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Use a JPG, PNG or WEBP image.",
+            )
 
-            raise HTTPException(status_code=400, detail="Image file is empty.")
+        data = await uploaded_image.read()
+
+        if not data:
+            raise HTTPException(
+                status_code=400,
+                detail="Image file is empty.",
+            )
+
+        if len(data) > MAX_IMAGE_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail="Image must be 30 MB or smaller.",
+            )
 
         print(
             "IMAGE RECEIVED:",
@@ -309,8 +356,10 @@ async def analyze(
             "bytes",
         )
 
-        # Analyze image
-        result = analyze_image(data, uploaded_image.content_type)
+        result = analyze_image(
+            data,
+            uploaded_image.content_type,
+        )
 
         return {
             "success": True,
@@ -325,13 +374,14 @@ async def analyze(
         raise
 
     except Exception as error:
-
         print("IMAGE ANALYSIS ERROR:", str(error))
 
-        raise HTTPException(status_code=502, detail="Image analysis failed.")
+        raise HTTPException(
+            status_code=502,
+            detail="Image analysis failed.",
+        )
 
     finally:
-
         await uploaded_image.close()
 
 
@@ -341,7 +391,6 @@ async def analyze(
 
 
 class MLPredictionRequest(BaseModel):
-
     fever: int
     cough: int
     headache: int
@@ -350,27 +399,36 @@ class MLPredictionRequest(BaseModel):
 
 @app.post("/api/ml/predict")
 def ml_predict(req: MLPredictionRequest):
+    values = [
+        req.fever,
+        req.cough,
+        req.headache,
+        req.fatigue,
+    ]
 
-    values = [req.fever, req.cough, req.headache, req.fatigue]
-
-    # Validate binary inputs
     if any(value not in (0, 1) for value in values):
-
         raise HTTPException(
-            status_code=400, detail="Each symptom value must be 0 or 1."
+            status_code=400,
+            detail="Each symptom value must be 0 or 1.",
         )
 
     try:
-
-        result = predict_example(req.fever, req.cough, req.headache, req.fatigue)
+        result = predict_example(
+            req.fever,
+            req.cough,
+            req.headache,
+            req.fatigue,
+        )
 
         return result
 
     except Exception as error:
-
         print("ML PREDICTION ERROR:", str(error))
 
-        raise HTTPException(status_code=500, detail="ML prediction service failed.")
+        raise HTTPException(
+            status_code=500,
+            detail="ML prediction service failed.",
+        )
 
 
 # ============================================================
@@ -380,7 +438,6 @@ def ml_predict(req: MLPredictionRequest):
 
 @app.get("/api/ml/status")
 def ml_status():
-
     return {
         "success": True,
         "module": "Machine Learning",
